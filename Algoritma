@@ -1,0 +1,150 @@
+#include <iostream>
+#include <chrono>
+#include <iomanip>
+#include <fstream>
+#include <queue>
+#include <string>
+#include <new>
+
+using namespace std;
+
+
+// Iteratif: menyusun antrian pelanggan
+int enqueue_iterative(int n) {
+    queue<int> q;
+    for (int i = 0; i < n; i++) {
+        q.push(i + 1);
+    }
+    return q.size();
+}
+
+// Rekursif: menyusun antrian pelanggan
+int enqueue_recursive(queue<int>& q, int n) {
+    if (n == 0) return q.size();
+    q.push(n);
+    return enqueue_recursive(q, n - 1);
+}
+
+// ---------------- BENCHMARK (ms) ----------------
+template <typename Func>
+double benchmark_ms(Func f, int repeats = 20) {
+    using clock = chrono::steady_clock;
+    double total_ms = 0.0;
+
+    // Warm-up
+    {
+        volatile int sink = f();
+        (void)sink;
+    }
+
+    for (int r = 0; r < repeats; ++r) {
+        auto t0 = clock::now();
+        volatile int sink = f();
+        auto t1 = clock::now();
+        total_ms += chrono::duration<double, milli>(t1 - t0).count();
+    }
+    return total_ms / repeats;
+}
+
+// ---------------- MAIN ----------------
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    const int max_safe_recursive = 10000;
+    const int repeats = 20;
+
+    ofstream csv("runtime_results.csv");
+    if (!csv) {
+        cerr << "ERROR: tidak bisa membuka file CSV.\n";
+        return 1;
+    }
+
+    // Header CSV
+    csv << "n,iterative_ms,recursive_ms,note,total_iter,total_rec\n";
+
+    // Header tabel konsol
+    cout << left
+         << setw(10) << "n"
+         << setw(18) << "Iteratif (ms)"
+         << setw(18) << "Rekursif (ms)"
+         << setw(25) << "Catatan\n";
+    cout << string(70, '-') << "\n";
+
+    auto test_n = [&](int n) {
+        // ---- ITERATIF ----
+        int total_it = enqueue_iterative(n);
+        double t_iter_ms = benchmark_ms([&]() {
+            return enqueue_iterative(n);
+        }, repeats);
+
+        // ---- REKURSIF ----
+        double t_rec_ms = -1.0;
+        int total_rec = -1;
+        string note = "";
+
+        if (n <= max_safe_recursive) {
+            queue<int> q;
+            total_rec = enqueue_recursive(q, n);
+            t_rec_ms = benchmark_ms([&]() {
+                queue<int> temp;
+                return enqueue_recursive(temp, n);
+            }, repeats);
+
+            if (total_rec != total_it) {
+                note = "WARNING: jumlah beda";
+            }
+        } else {
+            note = "SKIPPED (stack overflow)";
+        }
+
+        // Output ke konsol
+        cout << setw(10) << n
+             << setw(18) << fixed << setprecision(6) << t_iter_ms;
+
+        if (t_rec_ms >= 0)
+            cout << setw(18) << fixed << setprecision(6) << t_rec_ms;
+        else
+            cout << setw(18) << "-";
+
+        cout << setw(25) << note << "\n";
+
+        // Output ke CSV
+        csv << n << ","
+            << fixed << setprecision(6) << t_iter_ms << ",";
+
+        if (t_rec_ms >= 0)
+            csv << fixed << setprecision(6) << t_rec_ms << ",";
+        else
+            csv << ",";
+
+        csv << note << ","
+            << total_it << ",";
+
+        if (total_rec != -1)
+            csv << total_rec;
+
+        csv << "\n";
+    };
+
+    // Pengujian berbagai ukuran input
+    test_n(1);
+
+    for (int n = 10; n <= 100; n += 10)
+        test_n(n);
+
+    for (int n = 150; n <= 1000; n += 50)
+        test_n(n);
+
+    for (int n = 2000; n <= 10000; n += 1000)
+        test_n(n);
+
+    csv.close();
+
+    cout << "\nCatatan:\n"
+         << "- Rekursif di-skip jika n > " << max_safe_recursive << "\n"
+         << "- Rata-rata dari " << repeats << " pengulangan\n"
+         << "- Output CSV: runtime_results.csv (ms)\n";
+
+    return 0;
+}
